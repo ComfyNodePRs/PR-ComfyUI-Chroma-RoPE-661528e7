@@ -1,15 +1,15 @@
 [project]
-name = "ComfyUI-DyPE"
-description = "DyPE for FLUX. Artifact-free 4K+ image generation."
+name = "ComfyUI-Chroma-RoPE"
+description = "Advanced RoPE modifications for Chroma/FLUX models including DyPE, YaRN, and other RoPE extension methods."
 version = "1.0.0"
 license = {file = "LICENSE"}
 dependencies = ["torch"]
 
 [project.urls]
-Repository = "https://github.com/wildminder/ComfyUI-DyPE"
+Repository = "https://github.com/Clybius/ComfyUI-Chroma-RoPE"
 #  Used by Comfy Registry https://comfyregistry.org
 
 [tool.comfy]
-PublisherId = "wildai"
-DisplayName = "ComfyUI-DyPE"
+PublisherId = "clybius"
+DisplayName = "ComfyUI-Chroma-RoPE"
 Icon = ""

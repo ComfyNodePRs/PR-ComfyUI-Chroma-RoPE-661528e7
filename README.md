@@ -1,159 +1,135 @@
 <a id="readme-top"></a>
 
 <div align="center">
-  <h1 align="center">ComfyUI-DyPE</h1>
+  <h1 align="center">ComfyUI-Chroma-RoPE</h1>
 
-<img src="https://github.com/user-attachments/assets/4f11966b-86f7-4bdb-acd4-ada6135db2f8" alt="ComfyUI-DyPE Banner" width="70%">
-
-  
   <p align="center">
-    A ComfyUI custom node that implements <strong>DyPE (Dynamic Position Extrapolation)</strong>, enabling FLUX-based models to generate ultra-high-resolution images (4K and beyond) with exceptional coherence and detail.
+    Advanced Rotary Position Embedding (RoPE) modifications for Chroma/FLUX models 
     <br />
+    . Enable ultra-high-resolution image generation with YaRN-like modifications.
     <br />
-    <a href="https://github.com/wildminder/ComfyUI-DyPE/issues/new?labels=bug&template=bug-report---.md">Report Bug</a>
-    ·
-    <a href="https://github.com/wildminder/ComfyUI-DyPE/issues/new?labels=enhancement&template=feature-request---.md">Request Feature</a>
   </p>
 </div>
 
-<!-- PROJECT SHIELDS -->
-<div align="center">
-
-[![Stargazers][stars-shield]][stars-url]
-[![Issues][issues-shield]][issues-url]
-[![Forks][forks-shield]][forks-url]
-
-</div>
-
-<br>
-
 ## About The Project
 
-DyPE is a novel, training-free method that allows pre-trained diffusion transformers like FLUX to generate images at resolutions far beyond their training data, with no additional sampling cost.
+**ComfyUI-Chroma-RoPE** is a ComfyUI custom node that implements advanced RoPE (Rotary Position Embedding) modifications for Chroma and FLUX-based diffusion models. It enables generating images at resolutions far beyond the model's native training scale without additional training.
 
-It works by taking advantage of the spectral progression inherent to the diffusion process. By dynamically adjusting the model's positional encodings at each step, DyPE matches their frequency spectrum with the current stage of the generative process—focusing on low-frequency structures early on and resolving high-frequency details in later steps. This prevents the repeating artifacts and structural degradation typically seen when pushing models beyond their native resolution.
+### Key Features
 
-<div align="center">
+- **YaRN (Yet another RoPE extensioN)**: Extrapolate position encodings to handle longer sequences/resolutions
+- **p-RoPE (Proportional RoPE)**: Selectively truncate low-frequency RoPE dimensions for semantic coherence (Kinda not done right)
+- **DyPE**: Timestep-dependent frequency modulation that adapts to the diffusion process
+- **Multiple Ramp Functions**: Linear, sigmoid, power-2, and square root blending options
+- **Timestep Modulation**: Dynamic theta scaling based on diffusion noise levels
+- **Zero Training Required**: Works with pre-trained models out of the box
 
-  <img alt="ComfyUI-DyPE example workflow" width="70%" src="https://github.com/user-attachments/assets/e5c1d202-b2c4-474b-b52f-9691ab44c47a" />
-      <p><sub><i>A simple, single-node integration to patch your FLUX model for high-resolution generation.</i></sub></p>
-  </div>
-  
-This node provides a seamless, "plug-and-play" integration of DyPE into any FLUX-based workflow.
+This implementation is based on concepts from the original [ComfyUI-DyPE](https://github.com/wildminder/ComfyUI-DyPE) repository and extends it with additional RoPE modification methods.
 
-**✨ Key Features:**
-*   **True High-Resolution Generation:** Push FLUX models to 4096x4096 and beyond while maintaining global coherence and fine detail.
-*   **Single-Node Integration:** Simply place the `DyPE for FLUX` node after your model loader to patch the model. No complex workflow changes required.
-*   **Full Compatibility:** Works seamlessly with your existing ComfyUI workflows, samplers, schedulers, and other optimization nodes like Self-Attention or quantization.
-*   **Fine-Grained Control:** Exposes key DyPE hyperparameters, allowing you to tune the algorithm's strength and behavior for optimal results at different target resolutions.
-*   **Zero Inference Overhead:** DyPE's adjustments happen on-the-fly with negligible performance impact.
+## Installation
 
-<div align="center">
-<img alt="Node" width="70%" src="https://github.com/user-attachments/assets/3ef232d2-6268-4e3d-8522-b704dade03ac" />
-</div>
+### Via ComfyUI Manager (Recommended)
 
-<p align="right">(<a href="#readme-top">back to top</a>)</p>
+1. Open ComfyUI Manager in your ComfyUI interface
+2. Click "Install Custom Nodes"
+3. Search for `ComfyUI-Chroma-RoPE`
+4. Click Install
 
-## 🚀 Getting Started
+### Manual Installation
 
-The easiest way to install is via **ComfyUI Manager**. Search for `ComfyUI-DyPE` and click "Install".
+1. Navigate to your `ComfyUI/custom_nodes/` directory:
+```bash
+cd ComfyUI/custom_nodes/
+```
 
-Alternatively, to install manually:
+2. Clone this repository:
+```bash
+git clone https://github.com/Clybius/ComfyUI-Chroma-RoPE.git
+```
 
-1.  **Clone the Repository:**
+3. Restart ComfyUI
 
-    Navigate to your `ComfyUI/custom_nodes/` directory and clone this repository:
-    ```sh
-    git clone https://github.com/wildminder/ComfyUI-DyPE.git
-    ```
-2. **Start/Restart ComfyUI:**
-   Launch ComfyUI. No further dependency installation is required.
+## Usage
 
-<p align="right">(<a href="#readme-top">back to top</a>)</p>
+1. **Load your Chroma/FLUX model** using a standard model loader
+2. **Add the Chroma RoPE Patch node** (found under `model_patches/unet`)
+3. **Connect the model** output from your loader to the `model` input
+4. **Configure parameters** based on your target resolution
+5. **Connect to KSampler** and generate
 
-## 🛠️ Usage
+### Node Parameters
 
-Using the node is straightforward and designed for minimal workflow disruption.
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `model` | Model | Required | The Chroma/FLUX model to patch |
+| `method` | Combo | `yarn_freq_stretch` | Position encoding method: `yarn`, `yarn_freq_stretch`, `yarn+dynamic_ntk`, `dynamic_ntk`, `ntk`, `base` |
+| `rope_percentage` | Float | 1.0 | p-RoPE proportion (0.0-1.0). 1.0=full RoPE, 0.0=NoPE (semantic only) |
+| `dype` | Boolean | True | Enable DyPE (Dynamic Position Extrapolation) with timestep modulation |
+| `max_pe_length` | Int | 64 | Original trained position encoding length |
+| `yarn_ramp_type` | Combo | `sqrt` | Frequency blending function: `linear`, `sigmoid`, `pow2`, `sqrt` |
+| `yarn_ratio` | Float | 1.0 | YaRN scaling ratio multiplier |
+| `yarn_beta_fast` | Int | 32 | High-frequency rotation cutoff |
+| `yarn_beta_slow` | Int | 2 | Low-frequency rotation cutoff |
+| `timestep_modulation` | Boolean | False | Enable timestep-dependent theta scaling |
+| `timestep_period_min` | Float | 1000.0 | Theta period at max noise (t=1.0) |
+| `timestep_period_max` | Float | 10000.0 | Theta period at min noise (t=0.0) |
+| `attn_ratio` | Float | 1.0 | Attention scaling factor for RoPE embeddings |
 
-1.  **Load Your FLUX Model:** Use a standard `Load Checkpoint` node to load your FLUX model (e.g., `FLUX.1-Krea-dev`).
-2.  **Add the DyPE Node:** Add the `DyPE for FLUX` node to your graph (found under `model_patches/unet`).
-3.  **Connect the Model:** Connect the `MODEL` output from your loader to the `model` input of the DyPE node.
-4.  **Set Resolution:** Set the `width` and `height` on the DyPE node to match the resolution of your `Empty Latent Image`.
-5.  **Connect to KSampler:** Use the `MODEL` output from the DyPE node as the input for your `KSampler`.
-6.  **Generate!** That's it. Your workflow is now DyPE-enabled.
+## Position Encoding Methods
 
-> [!NOTE]
-> This node specifically patches the **diffusion model (UNet)**. It does not modify the CLIP or VAE models. It is designed exclusively for **FLUX-based** architectures.
+### YaRN (yarn)
+The default and recommended method. Combines interpolation and extrapolation with frequency-aware blending for smooth high-resolution generation.
 
-### Node Inputs
+### YaRN Frequency Stretch (yarn_freq_stretch)
+Novel method that non-linearly stretches the frequency space, preserving high-frequency relationships while extrapolating low frequencies.
 
-*   **`model`**: The FLUX model to be patched.
-*   **`width` / `height`**: The target image resolution. **This must match the resolution set in your `Empty Latent Image` node.**
-*   **`method`**: The core position encoding extrapolation method. `yarn` is the recommended default, as it forms the basis of the paper's best-performing "DY-YaRN" variant.
-*   **`enable_dype`**: Enables or disables the **dynamic, time-aware** component of DyPE.
-    *   **Enabled (True):** Both the noise schedule and RoPE will be dynamically adjusted throughout sampling. This is the full DyPE algorithm.
-    *   **Disabled (False):** The node will only apply the dynamic noise schedule shift. The RoPE will use a static extrapolation method (e.g., standard YARN). This can be useful for comparison or if you find it works better at certain moderate resolutions.
-*   **`dype_exponent`**: (λt) Controls the "strength" of the dynamic effect over time. This is the most important tuning parameter.
-    *   `2.0` (Exponential): Recommended for **4K+** resolutions. It's an aggressive schedule that transitions quickly.
-    *   `1.0` (Linear): A good starting point for **~2K-3K** resolutions.
-    *   `0.5` (Sub-linear): A gentler schedule that may work best for resolutions just above the model's native 1K.
-*   **`base_shift` / `max_shift`** (Advanced): These parameters control the interpolation of the dynamic noise schedule shift (`mu`). The default values (`0.5`, `1.15`) are taken directly from the FLUX architecture and are generally optimal. Adjust only if you are an advanced user experimenting with the noise schedule.
+### YaRN + Dynamic NTK (yarn+dynamic_ntk)
+Combines YaRN with Dynamic NTK scaling for aggressive extrapolation scenarios.
 
-> [!WARNING]
-> It seems the width/height parameters in the node are buggy. Keep the values below 1024x1024; doing so won’t affect your output.
+### Dynamic NTK (dynamic_ntk)
+Dynamic scaling based on sequence length ratio. More stable for moderate extrapolation.
 
-<p align="right">(<a href="#readme-top">back to top</a>)</p>
+### NTK (ntk)
+Standard NTK-aware scaling with fixed extrapolation factor.
 
-<p align="center">══════════════════════════════════</p>
+### Base (base)
+No extrapolation. Uses original model position encodings.
 
-Beyond the code, I believe in the power of community and continuous learning. I invite you to join the 'TokenDiff AI News' and 'TokenDiff Community Hub'
+## Ramp Functions
 
-<table border="0" align="center" cellspacing="10" cellpadding="0">
-  <tr>
-    <td align="center" valign="top">
-      <h4>TokenDiff AI News</h4>
-      <a href="https://t.me/TokenDiff">
-        <img width="40%" alt="tokendiff-tg-qw" src="https://github.com/user-attachments/assets/e29f6b3c-52e5-4150-8088-12163a2e1e78" />
-      </a>
-      <p><sub>🗞️ AI for every home, creativity for every mind!</sub></p>
-    </td>
-    <td align="center" valign="top">
-      <h4>TokenDiff Community Hub</h4>
-      <a href="https://t.me/TokenDiff_hub">
-        <img width="40%" alt="token_hub-tg-qr" src="https://github.com/user-attachments/assets/da544121-5f5b-4e3d-a3ef-02272535929e" />
-      </a>
-      <p><sub>💬 questions, help, and thoughtful discussion.</sub> </p>
-    </td>
-  </tr>
-</table>
+The ramp function controls how interpolated and extrapolated frequencies blend:
 
-<p align="center">══════════════════════════════════</p>
+- **Linear**: Smooth linear interpolation between regions
+- **Sigmoid**: S-curve transition for sharper boundaries
+- **Pow2**: Aggressive blending
+- **Sqrt**: Conservative blending (gentler transitions)
 
-## ⚠️ Known Issues and Limitations
-*   **FLUX Only:** This implementation is highly specific to the architecture of the FLUX model and will not work on standard U-Net models (like SD 1.5/SDXL) or other Diffusion Transformers.
-*   **Parameter Tuning:** The optimal `dype_exponent` can vary based on your target resolution. Experimentation is key to finding the best setting for your use case. The default of `2.0` is optimized for 4K.
+## Compatibility
 
-<p align="right">(<a href="#readme-top">back to top</a>)</p>
+- **Models**: Chroma, FLUX-based architectures
+- **ComfyUI**: Compatible with standard ComfyUI workflows
+- **Other Nodes**: Works alongside quantization, attention optimization, and other model patches
 
-<!-- LICENSE -->
+**Not compatible with:** SD 1.5, SDXL, or non-FLUX architectures.
+
+## Known Limitations
+
+- FLUX/Chroma architectures only
+- Parameter tuning required for optimal results at different resolutions
+- Higher resolutions may require more sampling steps for best quality
+
+## Credits
+
+- Original [ComfyUI-DyPE](https://github.com/wildminder/ComfyUI-DyPE) repository by wildminder
+- YaRN paper and implementation concepts
+- The ComfyUI team for the extensible platform
+
 ## License
-The original DyPE project is patent pending. For commercial use or licensing inquiries regarding the underlying method, please contact the [original authors](mailto:noam.issachar@mail.huji.ac.il).
 
-<p align="right">(<a href="#readme-top">back to top</a>)</p>
+This project is released under the Apache 2.0 License. See LICENSE file for details.
 
-<!-- ACKNOWLEDGMENTS -->
 ## Acknowledgments
 
-*   **Noam Issachar, Guy Yariv, and the co-authors** for their groundbreaking research and for open-sourcing the [DyPE](https://github.com/guyyariv/DyPE) project.
-*   **The ComfyUI team** for creating such a powerful and extensible platform for diffusion model research and creativity.
+This project builds upon the work from the DyPE research and the original ComfyUI-DyPE implementation. Special thanks to the diffusion model research community for advancing position encoding techniques.
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
-
-
-<!-- MARKDOWN LINKS & IMAGES -->
-[stars-shield]: https://img.shields.io/github/stars/wildminder/ComfyUI-DyPE.svg?style=for-the-badge
-[stars-url]: https://github.com/wildminder/ComfyUI-DyPE/stargazers
-[issues-shield]: https://img.shields.io/github/issues/wildminder/ComfyUI-DyPE.svg?style=for-the-badge
-[issues-url]: https://github.com/wildminder/ComfyUI-DyPE/issues
-[forks-shield]: https://img.shields.io/github/forks/wildminder/ComfyUI-DyPE.svg?style=for-the-badge
-[forks-url]: https://github.com/wildminder/ComfyUI-DyPE/network/members

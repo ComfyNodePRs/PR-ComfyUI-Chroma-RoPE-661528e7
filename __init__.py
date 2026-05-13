@@ -2,91 +2,186 @@ import torch
 from comfy_api.latest import ComfyExtension, io
 from .src.patch import apply_dype_to_flux
 
-class DyPE_FLUX(io.ComfyNode):
+
+class ChromaRoPE(io.ComfyNode):
     """
-    Applies DyPE (Dynamic Position Extrapolation) to a FLUX model.
-    This allows generating images at resolutions far beyond the model's training scale
-    by dynamically adjusting positional encodings and the noise schedule.
+    Applies advanced RoPE (Rotary Position Embedding) modifications to Chroma/FLUX models.
+    Enables ultra-high-resolution image generation through YaRN, p-RoPE, DyPE, and other
+    position encoding extrapolation methods.
     """
 
     @classmethod
     def define_schema(cls) -> io.Schema:
         return io.Schema(
-            node_id="DyPE_FLUX",
-            display_name="DyPE for FLUX",
+            node_id="ChromaRoPE",
+            display_name="Chroma RoPE Patch",
             category="model_patches/unet",
-            description="Applies DyPE (Dynamic Position Extrapolation) to a FLUX model for ultra-high-resolution generation.",
+            description="Applies YaRN, p-RoPE, DyPE and other RoPE modifications to Chroma/FLUX models for high-resolution generation.",
             inputs=[
                 io.Model.Input(
                     "model",
-                    tooltip="The FLUX model to patch with DyPE.",
-                ),
-                io.Int.Input(
-                    "width",
-                    default=1024, min=16, max=8192, step=8,
-                    tooltip="Target image width. Must match the width of your empty latent."
-                ),
-                io.Int.Input(
-                    "height",
-                    default=1024, min=16, max=8192, step=8,
-                    tooltip="Target image height. Must match the height of your empty latent."
+                    tooltip="The Chroma model to patch with DyPE.",
                 ),
                 io.Combo.Input(
                     "method",
-                    options=["yarn", "ntk", "base"],
-                    default="yarn",
-                    tooltip="Position encoding extrapolation method (YARN recommended).",
+                    options=[
+                        "yarn",
+                        "yarn_freq_stretch",
+                        "yarn+dynamic_ntk",
+                        "dynamic_ntk",
+                        "ntk",
+                        "base",
+                    ],
+                    default="yarn_freq_stretch",
+                    tooltip="Position encoding extrapolation method (YARN Frequency Stretch recommended).",
+                ),
+                io.Float.Input(
+                    "rope_percentage",
+                    default=1.0,
+                    min=0.0,
+                    max=1.0,
+                    step=0.01,
+                    tooltip="p-RoPE: Proportion of dimensions to apply RoPE. 1.0=standard RoPE, 0.75=truncate lowest 25%, 0.0=NoPE (pure semantic). Applied on top of selected method.",
                 ),
                 io.Boolean.Input(
-                    "enable_dype",
+                    "dype",
                     default=True,
-                    label_on="Enabled",
-                    label_off="Disabled",
-                    tooltip="Enable or disable Dynamic Position Extrapolation for RoPE.",
+                    optional=True,
+                    tooltip="Enable Dynamic Position Extrapolation (DyPE) with timestep-dependent frequency modulation. Provides better high-resolution coherence.",
                 ),
                 io.Float.Input(
-                    "dype_exponent",
-                    default=2.0, min=0.0, max=4.0, step=0.1,
+                    "max_pe_length",
+                    default=64,
+                    min=1,
+                    max=1024,
+                    step=1,
                     optional=True,
-                    tooltip="Controls DyPE strength over time (λt). 2.0=Exponential (best for 4K+), 1.0=Linear, 0.5=Sub-linear (better for ~2K)."
+                    tooltip="Advanced: Max shift for the noise schedule (mu) at high resolutions. Default is 64.",
+                ),
+                io.Combo.Input(
+                    "yarn_ramp_type",
+                    options=["linear", "sigmoid", "pow2", "sqrt"],
+                    default="sqrt",
+                    tooltip="YaRN ramp function type for frequency blending: linear, sigmoid (smooth transition), pow2 (aggressive), or sqrt (conservative).",
                 ),
                 io.Float.Input(
-                    "base_shift",
-                    default=0.5, min=0.0, max=10.0, step=0.01,
+                    "yarn_ratio",
+                    default=1.00,
+                    min=0.01,
+                    max=10.0,
+                    step=0.01,
                     optional=True,
-                    tooltip="Advanced: Base shift for the noise schedule (mu). Default is 0.5."
+                    tooltip="YaRN scaling ratio multiplier. Higher values increase extrapolation strength for high-resolution generation.",
                 ),
                 io.Float.Input(
-                    "max_shift",
-                    default=1.15, min=0.0, max=10.0, step=0.01,
+                    "yarn_beta_fast",
+                    default=32,
+                    min=1,
+                    max=1024,
+                    step=1,
                     optional=True,
-                    tooltip="Advanced: Max shift for the noise schedule (mu) at high resolutions. Default is 1.15."
+                    tooltip="YaRN beta_fast parameter: rotation cutoff for high-frequency dimensions (32=default, lower=more extrapolation).",
+                ),
+                io.Float.Input(
+                    "yarn_beta_slow",
+                    default=2,
+                    min=1,
+                    max=1024,
+                    step=1,
+                    optional=True,
+                    tooltip="YaRN beta_slow parameter: rotation cutoff for low-frequency dimensions (2=default, higher=less extrapolation).",
+                ),
+                io.Boolean.Input(
+                    "timestep_modulation",
+                    default=False,
+                    optional=True,
+                    tooltip="Enable timestep-dependent theta scaling. Modulates frequency periods based on diffusion noise level.",
+                ),
+                io.Float.Input(
+                    "timestep_period_min",
+                    default=1000.0,
+                    min=1.00,
+                    max=1000000.0,
+                    step=1,
+                    optional=True,
+                    tooltip="Theta period at maximum noise (t=1.0). Lower values = higher frequencies during early denoising.",
+                ),
+                io.Float.Input(
+                    "timestep_period_max",
+                    default=10000.0,
+                    min=1.00,
+                    max=100000000.0,
+                    step=1,
+                    optional=True,
+                    tooltip="Theta period at minimum noise (t=0.0). Higher values = lower frequencies during final refinement.",
+                ),
+                io.Float.Input(
+                    "attn_ratio",
+                    default=1.000,
+                    min=0.00,
+                    max=10.0,
+                    step=0.001,
+                    optional=True,
+                    tooltip="Attention scaling factor. Applies attention temperature scaling to RoPE embeddings (1.0=normal).",
                 ),
             ],
             outputs=[
                 io.Model.Output(
                     display_name="Patched Model",
-                    tooltip="The FLUX model patched with DyPE.",
+                    tooltip="The Chroma model patched with DyPE.",
                 ),
             ],
         )
 
     @classmethod
-    def execute(cls, model, width: int, height: int, method: str, enable_dype: bool, dype_exponent: float = 2.0, base_shift: float = 0.5, max_shift: float = 1.15) -> io.NodeOutput:
+    def execute(
+        cls,
+        model,
+        method: str = "yarn",
+        rope_percentage: float = 1.0,
+        dype: bool = True,
+        max_pe_length: int = 64,
+        yarn_ramp_type: str = "linear",
+        yarn_ratio: float = 1.00,
+        yarn_beta_fast: int = 32,
+        yarn_beta_slow: int = 1,
+        timestep_modulation: bool = False,
+        timestep_period_min: float = 1000.0,
+        timestep_period_max: float = 10000.0,
+        attn_ratio: float = 1.0,
+    ) -> io.NodeOutput:
         """
         Clones the model and applies the DyPE patch for both the noise schedule and positional embeddings.
         """
-        if not hasattr(model.model, "diffusion_model") or not hasattr(model.model.diffusion_model, "pe_embedder"):
-             raise ValueError("This node is only compatible with FLUX models.")
-        
-        patched_model = apply_dype_to_flux(model, width, height, method, enable_dype, dype_exponent, base_shift, max_shift)
+        if not hasattr(model.model, "diffusion_model") or not hasattr(
+            model.model.diffusion_model, "pe_embedder"
+        ):
+            raise ValueError("This node is only compatible with Chroma/FLUX models.")
+
+        patched_model = apply_dype_to_flux(
+            model,
+            method,
+            rope_percentage,
+            dype,
+            max_pe_length,
+            yarn_ramp_type,
+            yarn_ratio,
+            yarn_beta_fast,
+            yarn_beta_slow,
+            timestep_modulation,
+            timestep_period_min,
+            timestep_period_max,
+            attn_ratio,
+        )
         return io.NodeOutput(patched_model)
 
-class DyPEExtension(ComfyExtension):
-    """Registers the DyPE node."""
+
+class ChromaRoPEExtension(ComfyExtension):
+    """Registers the ChromaRoPE node."""
 
     async def get_node_list(self) -> list[type[io.ComfyNode]]:
-        return [DyPE_FLUX]
+        return [ChromaRoPE]
 
-async def comfy_entrypoint() -> DyPEExtension:
-    return DyPEExtension()
+
+async def comfy_entrypoint() -> ChromaRoPEExtension:
+    return ChromaRoPEExtension()
